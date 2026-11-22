@@ -1,76 +1,25 @@
 """
 Aplicación web (Streamlit) para detectar defectos en prendas de vestir.
 
-Permite subir una imagen o tomar una foto con la cámara, muestra la imagen
-original y la anotada, una tabla de defectos, el conteo por tipo y un veredicto
-de control de calidad (APROBADA / RECHAZADA).
+Este archivo solo configura la página y enruta las dos secciones. La lógica vive
+en módulos separados:
+- comun.py            -> backend, cachés y helpers compartidos
+- vista_usar_modelo.py -> sección "Usar el modelo" (detección)
+- vista_entrenar.py   -> asistente de entrenamiento paso a paso
+- compat_canvas.py    -> compatibilidad del lienzo con Streamlit 1.67
 
 Uso:
     streamlit run src/frontend/app.py
 """
 
-import sys
-from collections import Counter
-from pathlib import Path
-
-import pandas as pd
 import streamlit as st
-from PIL import Image
 
-# El frontend vive en src/frontend/, pero la lógica (detector, config) está en
-# src/backend/. Agregamos esa carpeta al path para poder importarla.
-RUTA_BACKEND = Path(__file__).resolve().parent.parent / "backend"
-sys.path.insert(0, str(RUTA_BACKEND))
-
-from config import CONFIG, RUTA_MODELO
-from detector import DetectorDefectos
-
-# Configuración general de la página.
+# set_page_config debe ser el primer comando de Streamlit.
 st.set_page_config(page_title="Detección de defectos en prendas", page_icon="👕", layout="wide")
 
-
-@st.cache_resource
-def cargar_detector(confianza):
-    """Carga el detector una sola vez (se re-crea solo si cambia la confianza)."""
-    return DetectorDefectos(confianza=confianza)
-
-
-def mostrar_resultados(detector, imagen):
-    """Ejecuta la detección y pinta los resultados en la interfaz."""
-    imagen_anotada, defectos, veredicto = detector.detectar(imagen)
-
-    # Imagen original y anotada lado a lado.
-    col1, col2 = st.columns(2)
-    with col1:
-        st.subheader("Imagen original")
-        st.image(imagen, use_container_width=True)
-    with col2:
-        st.subheader("Defectos detectados")
-        st.image(imagen_anotada, use_container_width=True)
-
-    # Veredicto con color (verde = aprobada, rojo = rechazada).
-    if veredicto == "APROBADA":
-        st.success(f"✅ Veredicto: {veredicto} (no se detectaron defectos)")
-    else:
-        st.error(f"❌ Veredicto: {veredicto} ({len(defectos)} defecto(s) detectado(s))")
-
-    if defectos:
-        # Tabla de defectos detectados.
-        st.subheader("Detalle de defectos")
-        tabla = pd.DataFrame([
-            {
-                "Clase": d["clase"],
-                "Confianza": f"{d['confianza']:.2%}",
-                "Caja (x1, y1, x2, y2)": d["caja"],
-            }
-            for d in defectos
-        ])
-        st.dataframe(tabla, use_container_width=True)
-
-        # Conteo por tipo de defecto.
-        st.subheader("Conteo por tipo")
-        conteo = Counter(d["clase"] for d in defectos)
-        st.bar_chart(pd.Series(conteo, name="cantidad"))
+from comun import RUTA_MODELO
+from vista_entrenar import seccion_ensenar
+from vista_usar_modelo import seccion_detectar
 
 
 def main():
@@ -91,35 +40,24 @@ def main():
         )
         st.stop()
 
-    # Sidebar con el control de confianza mínima.
-    st.sidebar.header("Configuración")
-    confianza = st.sidebar.slider(
-        "Confianza mínima",
-        min_value=0.05,
-        max_value=0.95,
-        value=float(CONFIG["inferencia"]["confianza_minima"]),
-        step=0.05,
-        help="Solo se muestran defectos con una confianza mayor o igual a este valor.",
+    # Si venimos de "probar este modelo", cambiamos de sección ANTES de crear el
+    # radio (no se puede modificar su estado una vez instanciado).
+    if st.session_state.pop("ir_a_usar_modelo", False):
+        st.session_state["seccion_nav"] = "🔍 Usar el modelo"
+
+    # La navegación vive en el sidebar: según lo elegido cambia el contenido.
+    st.sidebar.header("Navegación")
+    seccion = st.sidebar.radio(
+        "¿Qué quieres hacer?",
+        ["🔍 Usar el modelo", "🎓 Entrenar (paso a paso)"],
+        label_visibility="collapsed",
+        key="seccion_nav",
     )
 
-    detector = cargar_detector(confianza)
-
-    # Dos pestañas: subir imagen o usar la cámara.
-    pestana_subir, pestana_camara = st.tabs(["📁 Subir imagen", "📷 Cámara"])
-
-    with pestana_subir:
-        archivo = st.file_uploader(
-            "Sube una foto de la prenda", type=["jpg", "jpeg", "png", "webp"]
-        )
-        if archivo is not None:
-            imagen = Image.open(archivo).convert("RGB")
-            mostrar_resultados(detector, imagen)
-
-    with pestana_camara:
-        foto = st.camera_input("Toma una foto de la prenda")
-        if foto is not None:
-            imagen = Image.open(foto).convert("RGB")
-            mostrar_resultados(detector, imagen)
+    if seccion.startswith("🔍"):
+        seccion_detectar()
+    else:
+        seccion_ensenar()
 
 
 if __name__ == "__main__":

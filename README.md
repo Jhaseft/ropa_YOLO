@@ -49,6 +49,7 @@ deteccion-defectos-prendas/
     │   ├── config.py           # Carga config.yaml y .env
     │   ├── descargar_dataset.py  # Descarga el dataset de Roboflow
     │   ├── entrenar.py         # Entrena el modelo
+    │   ├── entrenar_didactico.py  # Anotar + reentrenar desde la app (didáctico)
     │   ├── evaluar.py          # Evalúa el modelo sobre test
     │   └── detector.py         # Clase DetectorDefectos (inferencia)
     └── frontend/               # Interfaz de usuario
@@ -167,6 +168,39 @@ muestra la imagen original y la anotada, la tabla de defectos, el conteo por tip
 y el veredicto (verde = APROBADA, rojo = RECHAZADA).
 
 > Si no existe `models/best.pt`, la app avisa que primero hay que entrenar.
+
+La app tiene dos secciones (pestañas): **🔍 Detectar defectos** y
+**🎓 Enseñar al modelo**.
+
+---
+
+## 🎓 Apartado didáctico: "Enseñar al modelo"
+
+Este apartado muestra, paso a paso, **cómo aprende** el modelo. Sirve para
+evidenciar dos conceptos clave del proyecto:
+
+- **Es una CNN**: YOLO es, por dentro, una **red neuronal convolucional**.
+- **Es aprendizaje supervisado**: se le dan imágenes **con la respuesta
+  correcta** (dónde está el defecto y de qué tipo) y el modelo ajusta sus pesos
+  para equivocarse menos.
+
+Pasos (en la pestaña *Enseñar al modelo*):
+
+1. **Anotar** — subes una foto, **dibujas un recuadro** sobre el defecto con el
+   mouse y eliges su tipo. Se guarda en **formato YOLO** (imagen + un `.txt` con
+   las coordenadas normalizadas) dentro de `data/mis_anotaciones/`.
+2. **Reentrenar** — se hace *fine-tuning* partiendo de `models/best.pt` por pocas
+   épocas. Se muestra la **curva de pérdida (loss) bajando** como evidencia de
+   que el modelo está aprendiendo. El resultado se guarda en
+   `models/best_reentrenado.pt` (no sobrescribe el original).
+3. **Demostrar** — compara la detección **antes** (modelo original) vs
+   **después** (modelo reentrenado) sobre la misma imagen.
+
+> En CPU el reentrenamiento tarda unos minutos (se usan imágenes pequeñas y
+> pocas épocas); con GPU es casi instantáneo.
+
+Requiere la librería `streamlit-drawable-canvas` (ya incluida en
+`requirements.txt`).
 
 ---
 
